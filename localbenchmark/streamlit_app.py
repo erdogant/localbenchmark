@@ -144,7 +144,7 @@ def show_featured_plots(results_path: Path) -> None:
         for col, (label, path) in zip(cols, plots[i : i + 2]):
             with col:
                 st.markdown(f"**{label}**")
-                st.image(str(path), use_container_width=True)
+                st.image(str(path), width="stretch")
                 st.caption(path.name)
 
 
@@ -344,7 +344,7 @@ def page_compare(cfg: dict[str, Any]) -> None:
             c: "{:.1f}" for c in summary.columns
             if c in ("pass_rate", "mean_score", "mean_tps", "mean_ttft", "mean_gpu_mb")
         }, na_rep="—"),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -363,7 +363,7 @@ def page_compare(cfg: dict[str, Any]) -> None:
                 labels={"context": "Context tokens", metric: metric.replace("_", " ").title()},
             )
             fig.update_layout(template="plotly_white", legend_title_text="Model", height=420)
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
             fig2 = px.line(
                 summary.sort_values("context"),
@@ -374,11 +374,11 @@ def page_compare(cfg: dict[str, Any]) -> None:
                 title=f"{metric} trend",
             )
             fig2.update_layout(template="plotly_white", height=380)
-            st.plotly_chart(fig2, use_container_width=True)
+            st.plotly_chart(fig2, width="stretch")
         else:
             fig = px.bar(summary, x="model", y=metric, title=metric)
             fig.update_layout(template="plotly_white", height=400)
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
     # Saved matplotlib plots from benchmark_plots (per selected file)
     st.divider()
@@ -429,14 +429,14 @@ def page_explore(cfg: dict[str, Any]) -> None:
 
     st.caption(f"{len(view):,} rows after filters")
     show_cols = [c for c in CORE_COLS if c in view.columns]
-    st.dataframe(view[show_cols] if show_cols else view, use_container_width=True, height=420)
+    st.dataframe(view[show_cols] if show_cols else view, width="stretch", height=420)
 
     # Quick distribution
     if "passed" in view.columns and view["passed"].notna().any():
         by_model = view.groupby("model")["passed"].mean().mul(100).reset_index(name="pass_rate")
         fig = px.bar(by_model, x="model", y="pass_rate", title="Pass rate % (filtered)")
         fig.update_layout(template="plotly_white", height=360, yaxis_title="Pass rate %")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     st.divider()
     show_featured_plots(Path(choice))
@@ -610,12 +610,37 @@ def main() -> None:
 
     with st.sidebar:
         st.title("LocalBenchmark")
-        st.caption("Compare · Explore · Run")
-        page = st.radio(
-            "Navigate",
-            options=["Compare", "Explore", "Run benchmark", "Settings"],
-            label_visibility="collapsed",
+        # Navigation state
+        if "current_page" not in st.session_state:
+            st.session_state.current_page = None
+        if "last_bench" not in st.session_state:
+            st.session_state.last_bench = None
+        if "last_action" not in st.session_state:
+            st.session_state.last_action = None
+
+        st.subheader("Benchmarks")
+        bench_selected = st.radio(
+            "",
+            options=["Compare", "Explore"],
+            key="bench_nav"
         )
+        st.subheader("Actions")
+        action_selected = st.radio(
+            "",
+            options=["Run benchmark", "Settings"],
+            key="action_nav"
+        )
+
+        # Update current page based on which radio changed last
+        if bench_selected != st.session_state.last_bench:
+            st.session_state.current_page = bench_selected
+            st.session_state.last_bench = bench_selected
+        elif action_selected != st.session_state.last_action:
+            st.session_state.current_page = action_selected
+            st.session_state.last_action = action_selected
+
+        nav_page = st.session_state.current_page
+
         st.divider()
         st.markdown(f"**Output root**\n\n`{cfg.get('output_root', '.')}`")
         st.markdown(f"**Server**\n\n`{cfg.get('base_url', '')}`")
@@ -623,14 +648,19 @@ def main() -> None:
             st.session_state.cfg = load_config()
             st.rerun()
 
-    if page == "Compare":
+    # nav_page is already set in the sidebar block above
+    nav_page = st.session_state.current_page
+    if nav_page is None:
+        nav_page = "Compare"
+
+    if nav_page == "Compare":
         page_compare(cfg)
-    elif page == "Explore":
+    elif nav_page == "Explore":
         page_explore(cfg)
-    elif page == "Run benchmark":
+    elif nav_page == "Run benchmark":
         page_run(cfg)
     else:
-        st.session_state.cfg = page_settings(cfg)
+        page_settings(cfg)
 
 
 def cli() -> None:
